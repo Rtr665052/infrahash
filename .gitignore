@@ -35,3 +35,50 @@ override.tf.json
 # Ignore CLI configuration files
 .terraformrc
 terraform.rc
+
+# AWS credentials
+.aws/
+aws credentials
+credentials.csv
+*accessKeys.csv
+
+# SSH private keys
+*.pem
+*.key
+id_rsa
+id_ed25519
+
+# Terraform plan files
+*.tfplan
+*tfplan*
+
+# AWS CLI installation files
+/aws/
+awscliv2.zip
+
+# Local development notes
+issues.txt
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# Kubernetes credentials
+kubeconfig
+kubeconfig.yaml
+.kube/
+
+# Python generated files
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# IDE configuration
+.vscode/
+.idea/
+
+# Temporary files
+*.tmp
+*.swp
