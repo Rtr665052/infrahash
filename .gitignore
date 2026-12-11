@@ -36,6 +36,9 @@ override.tf.json
 .terraformrc
 terraform.rc
 
+# Remove local db tracking
+local_deploy/data.db
+
 # AWS credentials
 .aws/
 aws credentials
