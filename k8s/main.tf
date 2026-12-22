@@ -21,12 +21,14 @@ provider "aws" {
   region = var.aws_region
 }
 
-# Read outputs from the infra stage (local state backend)
+# Read outputs from the infra stage (remote state backend)
 data "terraform_remote_state" "infra" {
-  backend = "local"
+  backend = "s3"
 
   config = {
-    path = "../infra/terraform.tfstate"
+    bucket = "infrahash-terraform-state-215848077383"
+    key    = "infra/terraform.tfstate"
+    region = "us-east-2"
   }
 }
 

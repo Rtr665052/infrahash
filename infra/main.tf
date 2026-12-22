@@ -7,20 +7,11 @@ terraform {
   }
 }
 
-########################
-# Variables & Providers
-########################
-
 provider "aws" {
   region = var.aws_region
 }
 
-# Get current AWS account ID
 data "aws_caller_identity" "current" {}
-
-########################
-# AMI
-########################
 
 data "aws_ami" "amazon_linux_2" {
   most_recent = true
@@ -32,166 +23,25 @@ data "aws_ami" "amazon_linux_2" {
   }
 }
 
-########################
-# Networking (VPC, Subnets, Routes, NAT)
-########################
+module "network" {
+  source = "../modules/network"
 
-resource "aws_vpc" "main_vpc" {
-  cidr_block           = "10.0.0.0/16"
-  enable_dns_support   = true
-  enable_dns_hostnames = true
+  vpc_cidr = "10.0.0.0/16"
 
-  tags = {
-    Name = "cloud_vpc"
-  }
-}
+  public_subnet_cidrs = [
+    "10.0.128.0/20",
+    "10.0.144.0/20"
+  ]
 
-resource "aws_internet_gateway" "igw" {
-  vpc_id = aws_vpc.main_vpc.id
+  private_subnet_cidrs = [
+    "10.0.0.0/19",
+    "10.0.32.0/19"
+  ]
 
-  tags = {
-    Name = "main-igw"
-  }
-}
-
-resource "aws_route_table" "public" {
-  vpc_id = aws_vpc.main_vpc.id
-
-  route {
-    cidr_block = "0.0.0.0/0"
-    gateway_id = aws_internet_gateway.igw.id
-  }
-
-  tags = {
-    Name = "public_route_table"
-  }
-}
-
-# Public subnets
-resource "aws_subnet" "public_1" {
-  vpc_id                  = aws_vpc.main_vpc.id
-  cidr_block              = "10.0.128.0/20"
-  availability_zone       = "us-east-2a"
-  map_public_ip_on_launch = true
-
-  tags = {
-    Name                     = "public-subnet-1"
-    "kubernetes.io/role/elb" = "1"
-  }
-}
-
-resource "aws_subnet" "public_2" {
-  vpc_id                  = aws_vpc.main_vpc.id
-  cidr_block              = "10.0.144.0/20"
-  availability_zone       = "us-east-2b"
-  map_public_ip_on_launch = true
-
-  tags = {
-    Name                     = "public-subnet-2"
-    "kubernetes.io/role/elb" = "1"
-  }
-}
-
-# Private subnets
-resource "aws_subnet" "private_1" {
-  vpc_id            = aws_vpc.main_vpc.id
-  cidr_block        = "10.0.0.0/19"
-  availability_zone = "us-east-2a"
-
-  tags = {
-    Name                              = "private-subnet-1"
-    "kubernetes.io/role/internal-elb" = "1"
-  }
-}
-
-resource "aws_subnet" "private_2" {
-  vpc_id            = aws_vpc.main_vpc.id
-  cidr_block        = "10.0.32.0/19"
-  availability_zone = "us-east-2b"
-
-  tags = {
-    Name                              = "private-subnet-2"
-    "kubernetes.io/role/internal-elb" = "1"
-  }
-}
-
-# Public subnet route associations
-resource "aws_route_table_association" "public_a" {
-  subnet_id      = aws_subnet.public_1.id
-  route_table_id = aws_route_table.public.id
-}
-
-resource "aws_route_table_association" "public_b" {
-  subnet_id      = aws_subnet.public_2.id
-  route_table_id = aws_route_table.public.id
-}
-
-# NAT Gateways
-resource "aws_eip" "nat_1" {
-  domain = "vpc"
-}
-
-resource "aws_nat_gateway" "nat_1" {
-  allocation_id = aws_eip.nat_1.id
-  subnet_id     = aws_subnet.public_1.id
-
-  tags = {
-    Name = "nat_gateway_a"
-  }
-
-  depends_on = [aws_internet_gateway.igw]
-}
-
-resource "aws_eip" "nat_2" {
-  domain = "vpc"
-}
-
-resource "aws_nat_gateway" "nat_2" {
-  allocation_id = aws_eip.nat_2.id
-  subnet_id     = aws_subnet.public_2.id
-
-  tags = {
-    Name = "nat_gateway_b"
-  }
-
-  depends_on = [aws_internet_gateway.igw]
-}
-
-# Private route tables
-resource "aws_route_table" "private_1" {
-  vpc_id = aws_vpc.main_vpc.id
-
-  route {
-    cidr_block     = "0.0.0.0/0"
-    nat_gateway_id = aws_nat_gateway.nat_1.id
-  }
-
-  tags = {
-    Name = "private_rt_1"
-  }
-}
-
-resource "aws_route_table" "private_2" {
-  vpc_id = aws_vpc.main_vpc.id
-
-  route {
-    cidr_block     = "0.0.0.0/0"
-    nat_gateway_id = aws_nat_gateway.nat_2.id
-  }
-
-  tags = {
-    Name = "private_rt_2"
-  }
-}
-
-resource "aws_route_table_association" "private_a" {
-  subnet_id      = aws_subnet.private_1.id
-  route_table_id = aws_route_table.private_1.id
-}
-
-resource "aws_route_table_association" "private_b" {
-  subnet_id      = aws_subnet.private_2.id
-  route_table_id = aws_route_table.private_2.id
+  availability_zones = [
+    "${var.aws_region}a",
+    "${var.aws_region}b"
+  ]
 }
 
 ########################
@@ -201,7 +51,7 @@ resource "aws_route_table_association" "private_b" {
 resource "aws_security_group" "bastion_sg" {
   name        = "bastion_sg"
   description = "Allow SSH access to bastion host"
-  vpc_id      = aws_vpc.main_vpc.id
+  vpc_id      = module.network.vpc_id
 
   ingress {
     description = "SSH from admin IP"
@@ -257,7 +107,7 @@ resource "aws_secretsmanager_secret_version" "bastion_public_key_version" {
 resource "aws_instance" "bastion_1" {
   ami                    = data.aws_ami.amazon_linux_2.id
   instance_type          = "t3.micro"
-  subnet_id              = aws_subnet.public_1.id
+  subnet_id              = module.network.public_subnet_ids[0]
   key_name               = aws_key_pair.bastion_keypair.key_name
   vpc_security_group_ids = [aws_security_group.bastion_sg.id]
 
@@ -273,7 +123,7 @@ resource "aws_instance" "bastion_1" {
 resource "aws_instance" "bastion_2" {
   ami                    = data.aws_ami.amazon_linux_2.id
   instance_type          = "t3.micro"
-  subnet_id              = aws_subnet.public_2.id
+  subnet_id              = module.network.public_subnet_ids[1]
   key_name               = aws_key_pair.bastion_keypair.key_name
   vpc_security_group_ids = [aws_security_group.bastion_sg.id]
 
@@ -291,7 +141,7 @@ resource "aws_lb" "bastion_nlb" {
   name               = "bastion-nlb"
   internal           = false
   load_balancer_type = "network"
-  subnets            = [aws_subnet.public_1.id, aws_subnet.public_2.id]
+  subnets            = [module.network.public_subnet_ids[0], module.network.public_subnet_ids[1]]
 
   tags = {
     Name = "bastion_nlb"
@@ -302,7 +152,7 @@ resource "aws_lb_target_group" "bastion_tg" {
   name        = "bastion-tg"
   port        = 22
   protocol    = "TCP"
-  vpc_id      = aws_vpc.main_vpc.id
+  vpc_id      = module.network.vpc_id
   target_type = "instance"
 
   health_check {
@@ -386,7 +236,7 @@ resource "aws_autoscaling_group" "bastion_asg" {
   desired_capacity    = 1
   min_size            = 1
   max_size            = 2
-  vpc_zone_identifier = [aws_subnet.public_1.id, aws_subnet.public_2.id]
+  vpc_zone_identifier = [module.network.public_subnet_ids[0], module.network.public_subnet_ids[1]]
   health_check_type   = "EC2"
 
   launch_template {
@@ -548,7 +398,7 @@ resource "aws_secretsmanager_secret_rotation" "bastion_key_rotation" {
 resource "aws_security_group" "alb_sg" {
   name        = "alb-sg"
   description = "Allow web traffic"
-  vpc_id      = aws_vpc.main_vpc.id
+  vpc_id      = module.network.vpc_id
 
   ingress {
     description = "HTTP"
@@ -578,7 +428,7 @@ resource "aws_security_group" "alb_sg" {
 
 resource "aws_security_group" "app_sg" {
   name   = "app-sg"
-  vpc_id = aws_vpc.main_vpc.id
+  vpc_id = module.network.vpc_id
 
   ingress {
     from_port       = 5000
@@ -632,10 +482,10 @@ resource "aws_eks_cluster" "main" {
 
   vpc_config {
     subnet_ids = [
-      aws_subnet.private_1.id,
-      aws_subnet.private_2.id,
-      aws_subnet.public_1.id,
-      aws_subnet.public_2.id
+      module.network.private_subnet_ids[0],
+      module.network.private_subnet_ids[1],
+      module.network.public_subnet_ids[0],
+      module.network.public_subnet_ids[1]
     ]
     endpoint_private_access = true
     endpoint_public_access  = true
@@ -715,7 +565,7 @@ resource "aws_eks_node_group" "main_nodes" {
   cluster_name    = aws_eks_cluster.main.name
   node_group_name = "eks-node-group"
   node_role_arn   = aws_iam_role.eks_node_role.arn
-  subnet_ids      = [aws_subnet.private_1.id, aws_subnet.private_2.id]
+  subnet_ids      = [module.network.private_subnet_ids[0], module.network.private_subnet_ids[1]]
 
   scaling_config {
     desired_size = 2
@@ -810,7 +660,7 @@ resource "aws_secretsmanager_secret_version" "management_public_key_version" {
 resource "aws_security_group" "management_sg" {
   name        = "eks-management-sg"
   description = "Security group for EKS management node"
-  vpc_id      = aws_vpc.main_vpc.id
+  vpc_id      = module.network.vpc_id
 
   egress {
     from_port   = 0
@@ -847,7 +697,7 @@ resource "aws_security_group_rule" "allow_mgmt_to_eks_private" {
 resource "aws_instance" "eks_control_node" {
   ami                    = data.aws_ami.amazon_linux_2.id
   instance_type          = "t3.micro"
-  subnet_id              = aws_subnet.private_1.id
+  subnet_id              = module.network.private_subnet_ids[0]
   key_name               = aws_key_pair.management_keypair.key_name
   iam_instance_profile   = aws_iam_instance_profile.eks_control_node_profile.name
   vpc_security_group_ids = [aws_security_group.management_sg.id]
@@ -961,7 +811,7 @@ resource "random_password" "infrahash_db_password" {
 
 resource "aws_db_subnet_group" "infrahash_db_subnet_group" {
   name       = "infrahash-db-subnet-group"
-  subnet_ids = [aws_subnet.private_1.id, aws_subnet.private_2.id]
+  subnet_ids = [module.network.private_subnet_ids[0], module.network.private_subnet_ids[1]]
 
   tags = {
     Name = "infrahash-db-subnet-group"
@@ -971,7 +821,7 @@ resource "aws_db_subnet_group" "infrahash_db_subnet_group" {
 resource "aws_security_group" "rds_sg" {
   name        = "infrahash-rds-sg"
   description = "Allow PostgreSQL access from EKS app and management node"
-  vpc_id      = aws_vpc.main_vpc.id
+  vpc_id      = module.network.vpc_id
 
   ingress {
     description     = "PostgreSQL from app SG"
@@ -1032,7 +882,7 @@ resource "aws_db_instance" "infrahash_db" {
     Project = "InfraHash"
   }
 
-  depends_on = [aws_subnet.private_1, aws_subnet.private_2]
+  depends_on = [module.network]
 }
 
 resource "aws_secretsmanager_secret" "infrahash_db_secret" {
@@ -1154,7 +1004,7 @@ output "bastion_2_public_ip" {
 
 output "vpc_id" {
   description = "Main VPC ID for EKS cluster"
-  value       = aws_vpc.main_vpc.id
+  value       = module.network.vpc_id
 }
 
 output "alb_controller_role_arn" {
