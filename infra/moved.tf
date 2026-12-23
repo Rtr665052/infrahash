@@ -83,3 +83,7 @@ moved {
   to   = module.network.aws_route_table_association.private_b
 }
 
+moved {
+  from = aws_ecr_repository.infrahash_repo
+  to   = module.ecr.aws_ecr_repository.infrahash_repo
+}

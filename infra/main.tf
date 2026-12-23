@@ -761,18 +761,13 @@ resource "aws_instance" "eks_control_node" {
 # ECR for InfraHash
 ########################
 
-resource "aws_ecr_repository" "infrahash_repo" {
-  name                 = "infrahash"
+module "ecr" {
+  source = "../modules/ecr"
+
+  repository_name      = "infrahash"
   image_tag_mutability = "MUTABLE"
   force_delete         = true
-
-  image_scanning_configuration {
-    scan_on_push = true
-  }
-
-  tags = {
-    Name = "infrahash-repo"
-  }
+  scan_on_push         = true
 }
 
 resource "null_resource" "build_and_push_infrahash" {
@@ -781,7 +776,7 @@ resource "null_resource" "build_and_push_infrahash" {
       set -e
       REGION=${var.aws_region}
       ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
-      REPO_URL="$${ACCOUNT_ID}.dkr.ecr.${var.aws_region}.amazonaws.com/${aws_ecr_repository.infrahash_repo.name}"
+      REPO_URL="$${ACCOUNT_ID}.dkr.ecr.${var.aws_region}.amazonaws.com/${module.ecr.repository_name}"
 
       echo "Logging into ECR..."
       aws ecr get-login-password --region $REGION | docker login --username AWS --password-stdin $${REPO_URL}
@@ -796,7 +791,7 @@ resource "null_resource" "build_and_push_infrahash" {
     always_run = timestamp()
   }
 
-  depends_on = [aws_ecr_repository.infrahash_repo]
+  depends_on = [module.ecr]
 }
 
 ########################
@@ -963,7 +958,7 @@ output "infrahash_rds_sg_id" {
 
 output "infrahash_repository_url" {
   description = "ECR URL for InfraHash image"
-  value       = aws_ecr_repository.infrahash_repo.repository_url
+  value       = module.ecr.repository_url
 }
 
 output "bastion_keypair_name" {
