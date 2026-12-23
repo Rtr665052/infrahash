@@ -87,3 +87,38 @@ moved {
   from = aws_ecr_repository.infrahash_repo
   to   = module.ecr.aws_ecr_repository.infrahash_repo
 }
+
+moved {
+  from = random_password.infrahash_db_password
+  to   = module.rds.random_password.infrahash_db_password
+}
+
+moved {
+  from = aws_db_subnet_group.infrahash_db_subnet_group
+  to   = module.rds.aws_db_subnet_group.infrahash_db_subnet_group
+}
+
+moved {
+  from = aws_security_group.rds_sg
+  to   = module.rds.aws_security_group.rds_sg
+}
+
+moved {
+  from = aws_security_group_rule.rds_from_eks_cluster_sg
+  to   = module.rds.aws_security_group_rule.rds_from_eks_cluster_sg
+}
+
+moved {
+  from = aws_db_instance.infrahash_db
+  to   = module.rds.aws_db_instance.infrahash_db
+}
+
+moved {
+  from = aws_secretsmanager_secret.infrahash_db_secret
+  to   = module.rds.aws_secretsmanager_secret.infrahash_db_secret
+}
+
+moved {
+  from = aws_secretsmanager_secret_version.infrahash_db_secret_value
+  to   = module.rds.aws_secretsmanager_secret_version.infrahash_db_secret_value
+}

@@ -798,103 +798,22 @@ resource "null_resource" "build_and_push_infrahash" {
 # RDS for InfraHash
 ########################
 
-resource "random_password" "infrahash_db_password" {
-  length           = 20
-  special          = true
-  override_special = "!#$%^&*()-_=+[]{}<>:?"
-}
+module "rds" {
+  source = "../modules/rds"
 
-resource "aws_db_subnet_group" "infrahash_db_subnet_group" {
-  name       = "infrahash-db-subnet-group"
-  subnet_ids = [module.network.private_subnet_ids[0], module.network.private_subnet_ids[1]]
+  vpc_id                        = module.network.vpc_id
+  private_subnet_ids            = module.network.private_subnet_ids
+  app_security_group_id         = aws_security_group.app_sg.id
+  management_security_group_id  = aws_security_group.management_sg.id
+  eks_cluster_security_group_id = aws_eks_cluster.main.vpc_config[0].cluster_security_group_id
 
-  tags = {
-    Name = "infrahash-db-subnet-group"
-  }
-}
-
-resource "aws_security_group" "rds_sg" {
-  name        = "infrahash-rds-sg"
-  description = "Allow PostgreSQL access from EKS app and management node"
-  vpc_id      = module.network.vpc_id
-
-  ingress {
-    description     = "PostgreSQL from app SG"
-    from_port       = 5432
-    to_port         = 5432
-    protocol        = "tcp"
-    security_groups = [aws_security_group.app_sg.id]
-  }
-
-  ingress {
-    description     = "PostgreSQL from management SG"
-    from_port       = 5432
-    to_port         = 5432
-    protocol        = "tcp"
-    security_groups = [aws_security_group.management_sg.id]
-  }
-
-
-  egress {
-    from_port   = 0
-    to_port     = 0
-    protocol    = "-1"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
-
-  tags = { Name = "infrahash-rds-sg" }
-}
-
-resource "aws_security_group_rule" "rds_from_eks_cluster_sg" {
-  type                     = "ingress"
-  from_port                = 5432
-  to_port                  = 5432
-  protocol                 = "tcp"
-  security_group_id        = aws_security_group.rds_sg.id
-  source_security_group_id = aws_eks_cluster.main.vpc_config[0].cluster_security_group_id
-  description              = "PostgreSQL from EKS cluster security group"
-}
-
-resource "aws_db_instance" "infrahash_db" {
-  identifier              = "infrahash-db"
-  engine                  = "postgres"
   engine_version          = "15.14"
   instance_class          = "db.t3.micro"
   allocated_storage       = 20
-  db_subnet_group_name    = aws_db_subnet_group.infrahash_db_subnet_group.name
-  db_name                 = "infrahash"
-  vpc_security_group_ids  = [aws_security_group.rds_sg.id]
-  username                = "infrahash_admin"
-  password                = random_password.infrahash_db_password.result
-  publicly_accessible     = false
   multi_az                = true
   skip_final_snapshot     = true
   backup_retention_period = 7
   deletion_protection     = false
-
-  tags = {
-    Name    = "infrahash-db"
-    Project = "InfraHash"
-  }
-
-  depends_on = [module.network]
-}
-
-resource "aws_secretsmanager_secret" "infrahash_db_secret" {
-  name        = "infrahash-db-credentials"
-  description = "Database credentials for InfraHash app and EKS workloads"
-}
-
-resource "aws_secretsmanager_secret_version" "infrahash_db_secret_value" {
-  secret_id = aws_secretsmanager_secret.infrahash_db_secret.id
-  secret_string = jsonencode({
-    username = aws_db_instance.infrahash_db.username
-    password = random_password.infrahash_db_password.result
-    host     = aws_db_instance.infrahash_db.address
-    port     = aws_db_instance.infrahash_db.port
-    dbname   = aws_db_instance.infrahash_db.db_name
-    engine   = aws_db_instance.infrahash_db.engine
-  })
 }
 
 ########################
@@ -927,33 +846,33 @@ output "eks_control_node_role_arn" {
 
 output "infrahash_db_endpoint" {
   description = "RDS endpoint for InfraHash"
-  value       = aws_db_instance.infrahash_db.address
+  value       = module.rds.db_endpoint
 }
 
 output "infrahash_db_name" {
   description = "InfraHash DB name"
-  value       = aws_db_instance.infrahash_db.db_name
+  value       = module.rds.db_name
 }
 
 output "infrahash_db_username" {
   description = "InfraHash DB username"
-  value       = aws_db_instance.infrahash_db.username
+  value       = module.rds.db_username
 }
 
 output "infrahash_db_password" {
   description = "InfraHash DB password (for k8s stage)"
-  value       = random_password.infrahash_db_password.result
+  value       = module.rds.db_password
   sensitive   = true
 }
 
 output "infrahash_db_secret_arn" {
   description = "ARN of the RDS credentials secret"
-  value       = aws_secretsmanager_secret.infrahash_db_secret.arn
+  value       = module.rds.db_secret_arn
 }
 
 output "infrahash_rds_sg_id" {
   description = "Security Group ID for InfraHash RDS instance"
-  value       = aws_security_group.rds_sg.id
+  value       = module.rds.rds_security_group_id
 }
 
 output "infrahash_repository_url" {
